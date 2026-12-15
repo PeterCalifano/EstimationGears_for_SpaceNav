@@ -2,6 +2,7 @@ classdef testSigmaPointTemplateBuilders < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addProjectPaths(~)
             SetupPaths_EstimationGears;
+            addpath(fullfile(fileparts(mfilename('fullpath')), '..', 'test_helpers'));
         end
     end
 
@@ -97,10 +98,14 @@ classdef testSigmaPointTemplateBuilders < matlab.unittest.TestCase
             testCase.verifyEqual(dQprocessNoiseCovFromFactor, zeros(17), 'AbsTol', 1e-12);
         end
 
-        function testProcessNoiseTemplateMatchesAnalyticAssembly(testCase)
+        function testProcessNoiseTemplateMatchesVanLoanReference(testCase)
+            % The template Q of position, velocity, FOGM residual acceleration and FOGM biases equals the Van
+            % Loan integral of the continuous model, which shares no formula with the closed forms.
             strFilterConstConfig = filter_tailoring.BuildArchitectureTemplate(ui16StateSize=uint16(17));
             [strFilterMutabConfig, strDynParams, ~, ~] = filter_tailoring.BuildInputStructsTemplate(strFilterConstConfig);
 
+            % Set every tuning value the reference relies on, with time constants (not beta) as inputs
+            strFilterConstConfig.bUseGMbetaVariant = false;
             strFilterMutabConfig.bEnableProcessNoise = true;
             strFilterMutabConfig.dResidualAccelSigma2WN = [1.0e-6; 2.0e-6; 3.0e-6];
             strFilterMutabConfig.dCoeffSRPbiasSigma2WN = 4.0e-6;
@@ -113,13 +118,6 @@ classdef testSigmaPointTemplateBuilders < matlab.unittest.TestCase
             strDynParams.dCenMeasBiasTimeConst = [180.0; 210.0];
 
             dDeltaTstep = 0.5;
-            dExpectedQprocessNoiseCov = zeros(17);
-            [dPosVelProcessQcov, ...
-             dResidualAccelProcessQcov, ...
-             dPosResidualAccelCrossQcov, ...
-             dVelResidualAccelCrossQcov] = evalProcessNoiseResidualAccel(dDeltaTstep, ...
-                                                                         strFilterMutabConfig.dResidualAccelSigma2WN, ...
-                                                                         strDynParams.dResidualAccelTimeConst);
 
             ui8posVelIdx = strFilterConstConfig.strStatesIdx.ui8posVelIdx(:);
             ui8ResidualAccelIdx = strFilterConstConfig.strStatesIdx.ui8ResidualAccelIdx(:);
@@ -127,29 +125,24 @@ classdef testSigmaPointTemplateBuilders < matlab.unittest.TestCase
             ui8LidarMeasBiasIdx = strFilterConstConfig.strStatesIdx.ui8LidarMeasBiasIdx(:);
             ui8CenMeasBiasIdx = strFilterConstConfig.strStatesIdx.ui8CenMeasBiasIdx(:);
 
-            dExpectedQprocessNoiseCov(ui8posVelIdx, ui8posVelIdx) = dPosVelProcessQcov;
-            dExpectedQprocessNoiseCov(ui8posVelIdx(1:3), ui8ResidualAccelIdx) = dPosResidualAccelCrossQcov;
-            dExpectedQprocessNoiseCov(ui8ResidualAccelIdx, ui8posVelIdx(1:3)) = transpose(dPosResidualAccelCrossQcov);
-            dExpectedQprocessNoiseCov(ui8posVelIdx(4:6), ui8ResidualAccelIdx) = dVelResidualAccelCrossQcov;
-            dExpectedQprocessNoiseCov(ui8ResidualAccelIdx, ui8posVelIdx(4:6)) = transpose(dVelResidualAccelCrossQcov);
-            dExpectedQprocessNoiseCov(ui8ResidualAccelIdx, ui8ResidualAccelIdx) = dResidualAccelProcessQcov;
-            dExpectedQprocessNoiseCov(ui8CoeffSRPidx, ui8CoeffSRPidx) = evalMappedProcessNoiseFOGM(dDeltaTstep, ...
-                                                                                                    strFilterMutabConfig.dCoeffSRPbiasSigma2WN, ...
-                                                                                                    strDynParams.dCoeffSRPbiasTimeConst, ...
-                                                                                                    dDeltaTstep, ...
-                                                                                                    strFilterConstConfig.bUseGMbetaVariant);
-            dExpectedQprocessNoiseCov(ui8LidarMeasBiasIdx, ui8LidarMeasBiasIdx) = evalMappedProcessNoiseFOGM(dDeltaTstep, ...
-                                                                                                              strFilterMutabConfig.dLidarMeasBiasSigma2WN, ...
-                                                                                                              strDynParams.dLidarMeasBiasTimeConst, ...
-                                                                                                              dDeltaTstep, ...
-                                                                                                              strFilterConstConfig.bUseGMbetaVariant);
-            dExpectedQprocessNoiseCov(ui8CenMeasBiasIdx, ui8CenMeasBiasIdx) = evalMappedProcessNoiseFOGM(dDeltaTstep, ...
-                                                                                                          strFilterMutabConfig.dCenMeasBiasSigma2WN, ...
-                                                                                                          strDynParams.dCenMeasBiasTimeConst, ...
-                                                                                                          dDeltaTstep, ...
-                                                                                                          strFilterConstConfig.bUseGMbetaVariant);
-            dExpectedQprocessNoiseCov = 0.5 .* (dExpectedQprocessNoiseCov + transpose(dExpectedQprocessNoiseCov));
+            % Continuous model: rdot = v, vdot = a, adot = -a/tau + w, and bdot = -b/tau + w for each bias
+            dDynMatrix = zeros(17);
+            dDynMatrix(ui8posVelIdx(1:3), ui8posVelIdx(4:6)) = eye(3);
+            dDynMatrix(ui8posVelIdx(4:6), ui8ResidualAccelIdx) = eye(3);
+            dDynMatrix(ui8ResidualAccelIdx, ui8ResidualAccelIdx) = -diag(1.0 ./ strDynParams.dResidualAccelTimeConst);
+            dDynMatrix(ui8CoeffSRPidx, ui8CoeffSRPidx) = -1.0 / strDynParams.dCoeffSRPbiasTimeConst;
+            dDynMatrix(ui8LidarMeasBiasIdx, ui8LidarMeasBiasIdx) = -1.0 / strDynParams.dLidarMeasBiasTimeConst;
+            dDynMatrix(ui8CenMeasBiasIdx, ui8CenMeasBiasIdx) = -diag(1.0 ./ strDynParams.dCenMeasBiasTimeConst);
 
+            dContinuousNoiseCov = zeros(17);
+            dContinuousNoiseCov(ui8ResidualAccelIdx, ui8ResidualAccelIdx) = diag(strFilterMutabConfig.dResidualAccelSigma2WN);
+            dContinuousNoiseCov(ui8CoeffSRPidx, ui8CoeffSRPidx) = strFilterMutabConfig.dCoeffSRPbiasSigma2WN;
+            dContinuousNoiseCov(ui8LidarMeasBiasIdx, ui8LidarMeasBiasIdx) = strFilterMutabConfig.dLidarMeasBiasSigma2WN;
+            dContinuousNoiseCov(ui8CenMeasBiasIdx, ui8CenMeasBiasIdx) = diag(strFilterMutabConfig.dCenMeasBiasSigma2WN);
+
+            dExpectedQprocessNoiseCov = ComputeVanLoanProcessNoiseCov(dDeltaTstep, dDynMatrix, dContinuousNoiseCov);
+
+            % Compute the template Q directly and through its square-root factor
             dQprocessNoiseCov = filter_tailoring.ComputeProcessNoiseCov(dDeltaTstep, ...
                                                                         strDynParams, ...
                                                                         strFilterMutabConfig, ...
@@ -159,6 +152,7 @@ classdef testSigmaPointTemplateBuilders < matlab.unittest.TestCase
                                                                                                 strFilterMutabConfig, ...
                                                                                                 strFilterConstConfig);
 
+            % Both must equal the reference, and the factor must be upper triangular and reproduce it
             testCase.verifyEqual(dQprocessNoiseCov, dExpectedQprocessNoiseCov, 'AbsTol', 1e-12);
             testCase.verifyEqual(dQprocessNoiseCovFromFactor, dExpectedQprocessNoiseCov, 'AbsTol', 1e-12);
             testCase.verifyTrue(istriu(dSqrtQprocessNoiseCov));
