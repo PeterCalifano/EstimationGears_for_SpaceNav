@@ -39,6 +39,8 @@ end
 % 14-04-2024    Pietro Califano     First version coded.
 % 22-06-2025    Pietro Califano     Implement modifications for static size compatibility; improve
 %                                   robustness to zero time constant input (prevents nan).
+% 19-12-2026    Pietro Califano, Claude    Fix the beta variant: invert only the rate of the current axis, not
+%                                          the whole vector at each axis.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
@@ -67,7 +69,8 @@ else
         if dTimeConst(idT) >= 1E-22
 
             if bBetaVariant
-                dTimeConst = 1./dTimeConst;
+                % Convert this axis rate (beta = 1/tau) to its time constant
+                dTimeConst(idT) = 1.0 / dTimeConst(idT);
             end
 
             dProcessNoiseCovFOGM( idT, idT ) = (dSigma2WN(idT) .* 0.5 .* dTimeConst(idT)).*...

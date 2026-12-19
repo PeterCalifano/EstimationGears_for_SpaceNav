@@ -26,7 +26,9 @@ end
 %   Q_d ≈ (dt/2) * (L * Q_in * L^T + Phi * L * Q_in * L^T * Phi^T)
 % where Phi is the state transition matrix over the timestep dt.
 %
-% Consider states (flagged in bConsiderStatesMode) have their noise contributions zeroed out.
+% Consider states (flagged in bConsiderStatesMode) have their noise contributions zeroed out: their rows and
+% columns of L * Q_in * L^T are set to zero before the trapezoidal rule. The rows and columns of Q_d stay zero
+% if Phi does not couple the consider states to the other states.
 %
 % REFERENCES:
 % [1] Dor et al. (2024), AstroSLAM, Int. J. Robotics Research. doi:10.1177/02783649241234367
@@ -49,6 +51,8 @@ end
 % 25-02-2025    Pietro Califano     First version coded.
 % 06-03-2025    Pietro Califano     Add trapezoidal integration rule.
 % 12-04-2026    Pietro Califano     Modernized interface, imported to EstimationGears from RCS-1.
+% 19-12-2026    Pietro Califano, Claude    Restore the trapezoidal computation lost in the import; the function
+%                                          returned zeros. Symmetrise the result.
 % -------------------------------------------------------------------------------------------------------------
 
 %% Function code
@@ -69,5 +73,25 @@ bInputDeNoiseMask = false(ui16StateSize, 1);
 if any(strFilterMutabConfig.bConsiderStatesMode)
     bInputDeNoiseMask(strFilterMutabConfig.bConsiderStatesMode) = true;
 end
+
+% Map the input noise to the state space: C = L * Q_in * L^T
+dLLtmatrix = dProcessNoiseMapMatrix * dInputProcessNoiseMatrix * transpose(dProcessNoiseMapMatrix);
+
+% Zero the rows and columns of the consider states: C = M * C * M
+if any(bInputDeNoiseMask)
+    for idState = 1:ui16StateSize
+        if bInputDeNoiseMask(idState)
+            dLLtmatrix(idState, :) = 0.0;
+            dLLtmatrix(:, idState) = 0.0;
+        end
+    end
+end
+
+% Trapezoidal rule over the step: Q_d = (dt/2) * (C + Phi * C * Phi^T)
+dQprocessNoiseCov(:, :) = 0.5 * dDeltaTstep * ...
+    (dLLtmatrix + dStateTransitionMat * dLLtmatrix * transpose(dStateTransitionMat));
+
+% Restore the exact symmetry lost to round-off
+dQprocessNoiseCov(:, :) = 0.5 * (dQprocessNoiseCov + transpose(dQprocessNoiseCov));
 
 end

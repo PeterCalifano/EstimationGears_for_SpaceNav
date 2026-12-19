@@ -42,6 +42,8 @@ end
 %                                           attitude ephemerides as evaluation of Chbv polynomials.
 % 23-07-2025        Pietro Califano         [MAJOR] Reworking for new filter standard architectures.
 % 07-12-2025        Pietro Califano     Fix minor bugs related to SRP
+% 19-12-2026        Pietro Califano, Claude    Apply SRP when bIsInEclipse is false, to match the corrected
+%                                              CheckForEclipseMainSphereBody (true in shadow).
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % evalAttQuatChbvPolyWithCoeffs()
@@ -152,7 +154,8 @@ dInvNormSunPositionFromSC = 1 / dNormSunPositionFromSC;
 [strDynParams.strSRPdata.dP_SRP] = ComputeSolarRadPressure(dInvNormSunPositionFromSC, ...
                                                             strFilterConstConfig.bUseKilometersScale);
 
-if strDynParams.bIsInEclipse
+% Apply SRP in sunlight only (the flag is true in shadow)
+if not(strDynParams.bIsInEclipse)
     dCoeffSRP = (strDynParams.strSRPdata.dP_SRP * strDynParams.strSCdata.dReflCoeff * ...
                     strDynParams.strSCdata.dA_SRP)/strDynParams.strSCdata.dSCmass; 
 
