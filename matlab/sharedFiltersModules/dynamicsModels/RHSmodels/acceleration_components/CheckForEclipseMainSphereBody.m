@@ -15,7 +15,8 @@ end
 %                                                         dDistToSun) %#codegen
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
-% Function checking for eclipse occurrence using spherical body model
+% Function checking for eclipse occurrence using spherical body model and a point Sun. The output is true
+% when the main body blocks the line of sight from the spacecraft to the Sun (spacecraft in shadow).
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
 % dSunPositionFromMain_W  (3,1) double {mustBeNumeric}
@@ -24,10 +25,11 @@ end
 % dDistSunFromMain        (1,1) double {mustBeNumeric} = 0.0
 % -------------------------------------------------------------------------------------------------------------
 %% OUTPUT
-% bIsInEclipse (1,1) logical
+% bIsInEclipse (1,1) logical   True in shadow, false in sunlight
 % -------------------------------------------------------------------------------------------------------------
 %% CHANGELOG
 % 07-07-2025    Omar Regantini, Pietro Califano     Function implemented.
+% 19-12-2026    Pietro Califano, Claude    Return true in shadow; the flag was true in sunlight.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
@@ -54,6 +56,9 @@ dAngSizeMainFromSC = acos(dMainBodyRadius / dDistanceFromMain_W);
 % Compute angular radius of body as seen from Sun
 dAngSizeMainFromSun = acos(dMainBodyRadius / dDistSunFromMain);
 
-% Determine if in eclipse
-bIsInEclipse = dThetaAngle < (dAngSizeMainFromSC + dAngSizeMainFromSun);
+% Determine if in eclipse. Tangent-line test: the Sun is visible when theta < theta1 + theta2, with
+% theta_i = acos(R/r_i) (Curtis, Orbital Mechanics for Engineering Students, 3rd ed., Algorithm 12.3).
+% The flag is the exact complement of the visibility test: a NaN angle gives true, so the dynamics still
+% apply no SRP in that case
+bIsInEclipse = not(dThetaAngle < (dAngSizeMainFromSC + dAngSizeMainFromSun));
 end
