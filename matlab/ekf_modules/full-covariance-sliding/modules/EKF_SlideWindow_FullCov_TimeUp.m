@@ -84,6 +84,7 @@ end
 % 05-05-2025    Pietro Califano     Upgrade to support gravitational parameter estimation.
 % 29-05-2025    Pietro Califano     Upgrade to allow multi-step propagation with DT formulation.
 % 31-05-2025    Pietro Califano     Add computation of chained STM and process noise for the entire timestep
+% 19-12-2026    Pietro Califano, Claude    Transport the integrated process noise with the step STM.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
@@ -218,8 +219,9 @@ if abs(dDeltaTime) > eps('single')
         dCurrentTimetag(:) = dStateTimetag(1);
         dDeltaTime = dTargetTimetag - dStateTimetag(1);
 
-        % Update STM and integrated process noise
-        dIntegrProcessNoiseCovQ = dIntegrProcessNoiseCovQ + dDeltaProcessNoiseCov;
+        % Update STM and integrated process noise. Transport the noise accumulated so far with the step STM,
+        % so that P = F P0 F^T + Q_int holds with the chained STM F of the whole interval
+        dIntegrProcessNoiseCovQ = dDeltaFlowSTM * dIntegrProcessNoiseCovQ * dDeltaFlowSTM' + dDeltaProcessNoiseCov;
         dFlowSTM = dDeltaFlowSTM * dFlowSTM;
     end
 end
