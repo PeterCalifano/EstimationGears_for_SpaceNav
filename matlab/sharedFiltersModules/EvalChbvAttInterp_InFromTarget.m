@@ -4,7 +4,9 @@ function dTargetDCM_INfromTF = EvalChbvAttInterp_InFromTarget(dTimestamp, strAtt
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
 % Evaluate nominal target attitude from scalar-first passive quaternion ephemerides.
-% Return the TF-to-IN rotation without applying estimated target-attitude bias.
+% Return the TF-to-IN DCM without applying estimated target-attitude bias.
+% Preserve fitted quaternion components without normalization or rotation projection.
+% A non-finite or zero interpolated quaternion raises EvalTarget:InvalidQuaternion.
 % MATLAB calls validate the data layout and timestamp. Generated code uses a fixed
 % struct schema; the MathCore interpolator retains its MEX timestamp assertion.
 % -------------------------------------------------------------------------------------------------------------
@@ -22,6 +24,8 @@ function dTargetDCM_INfromTF = EvalChbvAttInterp_InFromTarget(dTimestamp, strAtt
 % 09-09-2026  Pietro Califano, Codex gpt-6    Derive polynomial capacity from fixed coefficient storage.
 % 10-09-2026  Pietro Califano, Codex gpt-6    Separate runtime attitude degree from fixed capacity.
 % 11-09-2026  Pietro Califano, Codex gpt-6    Remove unused runtime sign-switch metadata.
+% 30-10-2026  Pietro Califano, Codex (GPT-6.1)  Preserve interpolated quaternion components.
+% 15-12-2026  Pietro Califano, Claude (Opus 5.5)  Reject a non-finite or zero interpolated quaternion.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % evalAttQuatChbvPolyWithCoeffs, Quat2DCM (MathCore).
@@ -42,10 +46,18 @@ end
 % Fixed storage bounds the workspace; the packed active series may have a lower degree.
 ui32AttMaxDegree = coder.const(uint32(floor(numel(strAttData.dChbvPolycoeffs) / 4)) - 1);
 
+% Evaluate the Chebyshev series of the four quaternion components.
 dQuaternion = evalAttQuatChbvPolyWithCoeffs(strAttData.ui32PolyDeg, uint32(4), ...
     dTimestamp, strAttData.dChbvPolycoeffs, ...
     strAttData.dTimeLowBound, strAttData.dTimeUpBound, ui32AttMaxDegree);
 
+% Validate the fitted quaternion without changing its interpolated components.
+dQuaternionNorm = norm(dQuaternion);
+assert(isfinite(dQuaternionNorm) && dQuaternionNorm > 0, ...
+    'EvalTarget:InvalidQuaternion', ...
+    'Interpolated target quaternion must be finite and nonzero.');
+
+% Convert the quaternion to the DCM without normalization.
 dTargetDCM_INfromTF = Quat2DCM(dQuaternion, false);
 end
 

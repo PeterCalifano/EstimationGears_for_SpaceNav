@@ -21,10 +21,9 @@
 - [x] Keep UKF/SR-UKF updates prediction-only by calling `ComputeMeasPredAndObsJacobian` with prediction outputs only; they do not consume a Jacobian.
 - [x] Keep measurement hooks on the EKF-style mutable/constant config interface and use only existing `BuildArchitectureTemplate` state-index fields in `strFilterConstConfig.strStatesIdx`; do not add ad-hoc observed-state fields to `strMeasModelParams`.
 - [ ] Keep these shared/public runtime entrypoints outside `+filter_tailoring`:
-  - [ ] `ComputeDynFcn`
-  - [ ] `ComputeDynMatrix`
   - [ ] `PropagateDyn`
   - [ ] `ManageMeasLatency`
+- [ ] Keep `ComputeDynFcn` and `ComputeDynMatrix` as consumer-owned plain-function tailoring hooks; EstimationGears must not export same-named defaults.
 
 ## Public SRIF/SRIS Entry Points To Add
 
