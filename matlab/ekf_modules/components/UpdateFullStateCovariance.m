@@ -38,6 +38,7 @@ end
 %% CHANGELOG
 % 03-01-2025    Pietro Califano     First implementation for prototype MSCKF.
 % 06-02-2025    Pietro Califano     Modify to update entire state covariance
+% 22-12-2026    Pietro Califano, Claude (Opus 5.6)     Compute the last window index in uint32.
 % -------------------------------------------------------------------------------------------------------------
 %% Function code
 % Update current state % NOTE: always required.
@@ -48,7 +49,9 @@ if ui8PtrToLastValidPose > 0
 
     % Determine window allocation indices
     ui32FirstWindowEntryPtr  = uint32(length(ui8CurrentStatePtr)) + 1;
-    ui32LastWindowEntryPtr   = uint32(length(ui8CurrentStatePtr) + ( ui16WindowPoseSize - 1) * ui8PtrToLastValidPose);
+    % Multiply in uint32, because the uint8 product saturates at 255 and would skip the last window poses.
+    ui32LastWindowEntryPtr   = uint32(length(ui8CurrentStatePtr)) + ...
+                               uint32(ui16WindowPoseSize - 1) * uint32(ui8PtrToLastValidPose);
 
     % Update covariance P_xs_next block =  P_xs * Phi^T
     dxStateCov( ui32FirstWindowEntryPtr : ui32LastWindowEntryPtr, ui8CurrentStatePtr ) = ...
