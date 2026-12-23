@@ -1,33 +1,18 @@
-# Third-Body Gravity Sign Fix Status
+# Third-body gravity sign
 
-**Status:** EstimationGears-owned MATLAB correction implemented and focused-verified in the working tree; the
-SimulationGears dependency update, commits, releases, and downstream migrations remain pending.
+For `u = r_body - r_sc`, in inertial axes with the origin at the main body, the acceleration and its derivative are
 
-This status file records only the independently stageable B1 third-body slice. The broader
-`third_body_gravity_sign_bug_report_and_fix_plan.md` also covers process-noise PSD semantics and remains a separate
-multi-stage planning artifact.
+```text
+a       = mu*(u/|u|^3 - r_body/|r_body|^3)
+da/dr   = mu*(3*u*u'/|u|^5 - I/|u|^3)
+```
 
-## EstimationGears-owned correction
+`EvalRHS_DynLEO` and `EvalJac_3rdBodyGrav` had the opposite sign, for the general bodies and for the Sun. The correction is committed on
+`feature/upgrade-filter-smoother-interface`. `develop` and the releases v0.1.0 to v0.3.0 still have the error. The pinned
+SimulationGears of the feature branch contains its own correction.
 
-- [x] Correct the generic-body and Sun differential-gravity signs in `EvalRHS_DynLEO`.
-- [x] Correct `EvalJac_3rdBodyGrav` to evaluate
-  `mu*(3*u*u'/|u|^5-I/|u|^3)` for `u = r_body-r_sc`.
-- [x] Document the main-body-relative inertial-frame convention in the RHS and Jacobian headers.
-- [x] Add independent axial and arbitrary three-dimensional RHS oracles.
-- [x] Exercise the separate Sun path and configured Sun-plus-body accumulation.
-- [x] Add direct axial and arbitrary three-dimensional analytic Jacobian oracles.
-- [x] Retain an independent central finite-difference Jacobian check as secondary consistency coverage.
+`testThirdBodyGravityConsistency` compares acceleration and derivative with independent formulas, on the axes and in general
+directions, and with finite differences.
 
-## Verification evidence
-
-- [x] The focused `testThirdBodyGravityConsistency` suite passes 7/7 tests using the standalone EstimationGears
-  RHS and Jacobian paths resolved by `SetupPaths_EstimationGears`.
-- [ ] Run the wider affected EstimationGears regression suites when the mixed worktree is separated into reviewable
-  branches; unrelated adaptive-tuning, STM, PSD, SRIF, and dependency changes are already present in this checkout.
-
-## Dependency and consumer boundary
-
-- [ ] Update `lib/SimulationGears_for_SpaceNav` only after the standalone source-owner correction has a reviewed
-  commit; do not stage the currently dirty nested checkout as a replacement for that dependency revision.
-- [ ] Publish compatible SimulationGears and EstimationGears revisions under separate release authorization.
-- [ ] Keep FUTURE-nav source and generated C++ unchanged until those reviewed upstream revisions exist.
+- [ ] Merge the correction to `develop` and publish a release. Name the affected versions in its notes.
+- [ ] Update repositories that pin an affected version. Generate their C++ code again from MATLAB; do not edit it by hand.
