@@ -30,6 +30,7 @@ end
 %% CHANGELOG
 % 07-07-2025    Omar Regantini, Pietro Califano     Function implemented.
 % 19-12-2026    Pietro Califano, Claude    Return true in shadow; the flag was true in sunlight.
+% 23-12-2026    Pietro Califano, Claude (Opus 5.6)  Limit the cosines to the range of acos.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
@@ -47,18 +48,20 @@ dDirSunFromMain_W = dSunPositionFromMain_W / dDistSunFromMain;
 dDistanceFromMain_W = norm(dPositionFromMain_W);
 dDirFromMain_W = dPositionFromMain_W / dDistanceFromMain_W;
 
-% Sun-Main-Spacecraft angle
-dThetaAngle = acos(dot(dDirSunFromMain_W, dDirFromMain_W));
+% Sun-Main-Spacecraft angle. Roundoff can move the cosine of two parallel directions out of [-1, 1],
+% where acos stops compiled code or returns NaN.
+dCosTheta = dot(dDirSunFromMain_W, dDirFromMain_W);
+dThetaAngle = acos(min(max(dCosTheta, -1.0), 1.0));
 
-% Compute angular radius of body as seen from SC
-dAngSizeMainFromSC = acos(dMainBodyRadius / dDistanceFromMain_W);
+% Compute angular radius of body as seen from SC. An estimated position can lie inside the body, where
+% no tangent line exists: the angle is then zero, as on the surface.
+dAngSizeMainFromSC = acos(min(dMainBodyRadius / dDistanceFromMain_W, 1.0));
 
 % Compute angular radius of body as seen from Sun
-dAngSizeMainFromSun = acos(dMainBodyRadius / dDistSunFromMain);
+dAngSizeMainFromSun = acos(min(dMainBodyRadius / dDistSunFromMain, 1.0));
 
 % Determine if in eclipse. Tangent-line test: the Sun is visible when theta < theta1 + theta2, with
 % theta_i = acos(R/r_i) (Curtis, Orbital Mechanics for Engineering Students, 3rd ed., Algorithm 12.3).
-% The flag is the exact complement of the visibility test: a NaN angle gives true, so the dynamics still
-% apply no SRP in that case
+% An undefined direction (NaN) gives the angle pi and the flag is true, so the dynamics apply no SRP
 bIsInEclipse = not(dThetaAngle < (dAngSizeMainFromSC + dAngSizeMainFromSun));
 end

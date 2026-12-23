@@ -95,6 +95,38 @@ testCase.verifyGreaterThan(nnz(bChecked), 1900);
 testCase.verifyGreaterThan(nnz(bExpectedShadow & bChecked), 50);
 end
 
+function testGeneratedCodeOutsideTheRangeOfAcos(testCase)
+% Compiled code must give the flag, and not a domain error, for two inputs outside the range of acos: an
+% estimated position inside the body, and a direction to the Sun whose cosine rounds to a value above one.
+assumeTrue(testCase, ~isempty(which('codegen')), 'MATLAB Coder is required.');
+charBuildRoot = tempname;
+mkdir(charBuildRoot);
+testCase.addTeardown(@() RemoveBuild_(charBuildRoot));
+addpath(charBuildRoot);
+
+objConfig = coder.config('mex');
+objConfig.EnableDynamicMemoryAllocation = false;
+codegen('-config', objConfig, 'CheckForEclipseMainSphereBody', ...
+        '-args', {zeros(3, 1), zeros(3, 1), 0, 0}, ...
+        '-d', fullfile(charBuildRoot, 'build'), ...
+        '-o', fullfile(charBuildRoot, 'CheckForEclipse_test_mex'));
+
+% The Sun is visible from every point of the day side up to the surface, and hidden on the night side.
+% A position inside the body continues the value of the surface.
+dSunPosition = SunPosition_();
+dSunDistance = norm(dSunPosition);
+testCase.verifyFalse(CheckForEclipse_test_mex(dSunPosition, PositionAtAngle_(6000.0, deg2rad(30.0)), ...
+                                              BodyRadius_(), dSunDistance));
+testCase.verifyTrue(CheckForEclipse_test_mex(dSunPosition, PositionAtAngle_(6000.0, deg2rad(150.0)), ...
+                                             BodyRadius_(), dSunDistance));
+
+% Positions on the line to the Sun. The cosine between these parallel vectors rounds to 1 + eps.
+dSunPosition = 2.0e7 * [1.0; 3.0; 4.0];
+dPosition = 1400.0 * [1.0; 3.0; 4.0];
+testCase.verifyFalse(CheckForEclipse_test_mex(dSunPosition, dPosition, BodyRadius_(), 0.0));
+testCase.verifyTrue(CheckForEclipse_test_mex(dSunPosition, -dPosition, BodyRadius_(), 0.0));
+end
+
 %% Helpers
 function dSunPosition = SunPosition_()
 dSunPosition = [1.495978707e8; 0.0; 0.0];   % [km]
@@ -107,4 +139,10 @@ end
 function dPosition = PositionAtAngle_(dRadius, dAngle)
 % Position in the x-y plane at dAngle [rad] from the +x (Sun) direction
 dPosition = dRadius * [cos(dAngle); sin(dAngle); 0.0];
+end
+
+function RemoveBuild_(charBuildRoot)
+clear CheckForEclipse_test_mex
+rmpath(charBuildRoot);
+rmdir(charBuildRoot, 's');
 end
