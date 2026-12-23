@@ -52,10 +52,12 @@ end
 % gravity is the physical differential acceleration between the spacecraft and
 % the main body; ephemeris vectors are measured from the main body to each
 % perturbing body in the same inertial frame as the spacecraft state.
+% Skip a body without a valid position. A position is valid if it is finite and not zero.
+% Without a valid Sun position, solar gravity and solar pressure are zero.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
 % dxState_IN              (:,1) double {mustBeNumeric}
-% dBodyEphemerides        (:,1) double {mustBeNumeric}
+% dBodyEphemerides        (:,1) double {mustBeNumeric}   Stacked body positions, Sun first.
 % dDCMmainAtt_INfromTF    (3,3) double {mustBeNumeric}
 % dAtmCoeffsData          (:,3) double {mustBeNumeric}
 % dMainGM                 (1,1) double
@@ -83,6 +85,8 @@ end
 % 22-07-2025        Pietro Califano     Update for integration in new filter architecture (future-nav)
 % 07-12-2025        Pietro Califano     Fix minor bugs related to SRP
 % 13-07-2026        Pietro Califano      Correct the third-body differential-gravity sign.
+% 23-12-2026  Pietro Califano, Claude (Opus 5.6)  Check each body position instead of the sign of its
+%                                                 coordinates.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % evalAtmExpDensity()
@@ -107,25 +111,24 @@ end
 % Construct local indices
 dSunPos_IN = zeros(3,1);
 ui8N3rdBodies = uint8(size(dBodyEphemerides, 1) / 3.0) - 1;
-d3rdBodiesPos_IN = zeros(3, length(ui8N3rdBodies));
+d3rdBodiesPos_IN = zeros(3, ui8N3rdBodies);
 dMainBodyPos_IN = zeros(3,1);
+bSunPosValid = false;
 
 if ~isempty(dBodyEphemerides)
 
-    if any(dBodyEphemerides > 0)
+    dSunPos_IN(:) = dBodyEphemerides(1:3, 1);
+    bSunPosValid  = all(isfinite(dSunPos_IN)) && any(abs(dSunPos_IN) > eps('single'));
 
-        dSunPos_IN(:)      = dBodyEphemerides(1:3, 1);
-
-        % Get number of 3rd bodies other than Sun
-        if coder.target("MATLAB") || coder.target("MEX")
-            assert(length(d3rdBodiesGM) == ui8N3rdBodies + 1)
-        end
-
-        if ui8N3rdBodies > 0
-            d3rdBodiesPos_IN(:,:) = reshape(dBodyEphemerides(4:end), 3, ui8N3rdBodies); % TODO may require modification, if so, just add a extraction index that moved along column
-        end
-
+    % Get number of 3rd bodies other than Sun
+    if coder.target("MATLAB") || coder.target("MEX")
+        assert(length(d3rdBodiesGM) == ui8N3rdBodies + 1)
     end
+
+    if ui8N3rdBodies > 0
+        d3rdBodiesPos_IN(:,:) = reshape(dBodyEphemerides(4:end), 3, ui8N3rdBodies); % TODO may require modification, if so, just add a extraction index that moved along column
+    end
+
 end
 
 %% Function code: Acceleration models computation
@@ -209,30 +212,41 @@ dPosSunToSC    = zeros(3,1);
 dSCdistToSun    = 0.0;
 
 if ~isempty(dBodyEphemerides)
-    if any(dBodyEphemerides > 0)
 
-        % Add up accelerations of all bodies other than the Sun
-        if ui8N3rdBodies > 0
+    % Add up accelerations of all bodies other than the Sun
+    if ui8N3rdBodies > 0
 
-            for idB = 1:ui8N3rdBodies
+        for idB = 1:ui8N3rdBodies
 
-                % Compute position wrt idBth body
-                dPos3rdBodiesToSC = zeros(3, 1); % TODO modify this for static sizing
-                dPos3rdBodiesToSC(:) = dxState_IN(ui16posVelIdx(1:3)) - d3rdBodiesPos_IN(1:3, idB);
-
-                % Compute 3rd body acceleration
-                d3rdBodyPosFromMain_IN = d3rdBodiesPos_IN(:, idB) - dMainBodyPos_IN;
-
-                % dPos3rdBodiesToSC stores r_sc-r_body. The physical
-                % main-body-relative perturbation is
-                % mu*((r_body-r_sc)/rho^3-r_body/|r_body|^3), hence the
-                % leading minus sign on the stored-vector expression.
-                dTotAcc3rdBody(:) = dTotAcc3rdBody(1:3) - d3rdBodiesGM(idB+1) * ...
-                                                 ( dPos3rdBodiesToSC./( norm(dPos3rdBodiesToSC) )^3 + ...
-                                                 d3rdBodyPosFromMain_IN./(norm(d3rdBodyPosFromMain_IN)^3) );
+            % Skip a body without a valid position, such as a zero placeholder
+            dBodyPos_IN = d3rdBodiesPos_IN(:, idB);
+            if ~all(isfinite(dBodyPos_IN)) || all(abs(dBodyPos_IN) <= eps('single'))
+                if coder.target('MATLAB') && d3rdBodiesGM(idB+1) > 0.0
+                    warning('EvalRHS_DynLEO:MissingBodyPosition', ...
+                            'Gravity of body %d skipped: its position is zero or not finite.', idB+1)
+                end
+                continue;
             end
 
+            % Compute position wrt idBth body
+            dPos3rdBodiesToSC = zeros(3, 1); % TODO modify this for static sizing
+            dPos3rdBodiesToSC(:) = dxState_IN(ui16posVelIdx(1:3)) - d3rdBodiesPos_IN(1:3, idB);
+
+            % Compute 3rd body acceleration
+            d3rdBodyPosFromMain_IN = d3rdBodiesPos_IN(:, idB) - dMainBodyPos_IN;
+
+            % dPos3rdBodiesToSC stores r_sc-r_body. The physical
+            % main-body-relative perturbation is
+            % mu*((r_body-r_sc)/rho^3-r_body/|r_body|^3), hence the
+            % leading minus sign on the stored-vector expression.
+            dTotAcc3rdBody(:) = dTotAcc3rdBody(1:3) - d3rdBodiesGM(idB+1) * ...
+                                             ( dPos3rdBodiesToSC./( norm(dPos3rdBodiesToSC) )^3 + ...
+                                             d3rdBodyPosFromMain_IN./(norm(d3rdBodyPosFromMain_IN)^3) );
         end
+
+    end
+
+    if bSunPosValid
 
         % Compute SC position relative to bodies
         dPosSunToSC(:) = dxState_IN(ui16posVelIdx(1:3)) - dSunPos_IN;
@@ -269,7 +283,7 @@ if ~isempty(dBodyEphemerides)
 end
 
 %% Cannonball SRP acceleration
-if coder.const(~isempty(dBodyEphemerides))
+if bSunPosValid
     dAccSRP = dCoeffSRP * dPosSunToSC./dSCdistToSun;
 else
     dAccSRP = zeros(3,1);
