@@ -42,7 +42,8 @@ function [dxStatePost, ...
 % gain and Joseph algebra; this entry point owns prior diagnostics, current/window state retraction
 % and dynamics synchronization. PREVIOUS timestamps and full window cross-covariances are retained.
 % Failed LiDAR prediction does not discard another sensor. Centroid geometry remains active when
-% its optional bias model is absent. The additional output preserves observation semantics and editing decisions;
+% its optional bias model is absent. When editing rejects a measurement, the gain is computed again from the
+% accepted rows. The additional output preserves observation semantics and editing decisions;
 % callers requesting the established ten outputs remain source compatible.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
@@ -91,6 +92,7 @@ function [dxStatePost, ...
 % 10-09-2026    Pietro Califano, Codex gpt-6    Exclude unused capacity from covariance checks.
 % 19-09-2026    Pietro Califano, Codex gpt-5.6  Retain typed innovation and rejection diagnostics.
 % 04-10-2026    Pietro Califano, Codex    Skip failed LiDAR predictions without a bias reset.
+% 23-12-2026  Pietro Califano, Claude (Opus 5.6)  Compute the gain from the accepted rows after a rejection.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % BuildNavObservationBatch, ComputeFullCovObsGain, EvaluateNavMeasEditing,
@@ -232,12 +234,24 @@ if strBatch.ui32RowCount > 0
     strUpdateDiagnostics.bUsedInUpdate(:) = strBatch.bPredictionValid & ...
                                 ~strEditingDiagnostics.bRejectionApplied;
 
-    % Apply rejection masks
-    for ui32Row = uint32(1):uint32(ui16MaxResidualsVecSize)
-        if bRejectionMask(ui32Row)
-            dKalmanGain(:, ui32Row) = 0;
-            dObsVectorRedux(ui32Row) = 0;
+    % Compute the gain again without the rejected rows. The innovation covariance couples all rows, so
+    % clearing columns of the first gain would leave a wrong gain for the accepted rows.
+    if any(bRejectionMask)
+
+        % Decouple each rejected row from the others and give it unit variance. Its gain column is then zero
+        for ui32Row = uint32(1):uint32(ui16MaxResidualsVecSize)
+            if bRejectionMask(ui32Row)
+                strBatch.dJacobian(ui32Row, :) = 0;
+                strBatch.dCrossCov(:, ui32Row) = 0;
+                strBatch.dNoiseCov(ui32Row, :) = 0;
+                strBatch.dNoiseCov(:, ui32Row) = 0;
+                strBatch.dNoiseCov(ui32Row, ui32Row) = 1;
+            end
         end
+
+        % Take only the gain; dPyyResCov keeps all rows for the diagnostics
+        dKalmanGain = ComputeFullCovObsGain(dxStateCovPrior, strBatch, uint32(ui16LastCovEntryPtr), ...
+            strFilterMutabConfig.dMeasUnderweightCoeff, coder.const(strFilterConstConfig.bUseMeasNoiseCrossCov));
     end
 
     %%% Apply measurement update

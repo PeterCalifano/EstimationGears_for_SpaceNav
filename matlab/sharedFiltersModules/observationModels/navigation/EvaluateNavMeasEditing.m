@@ -9,7 +9,7 @@ function [bRejectionMask, strFilterMutabConfig, strEditingDiagnostics] = Evaluat
 % Prediction success and rejection are separate decisions: empty model ranges are skipped. Keep the
 % global consecutive-editing counter and the relative-direction residual floor of 0.1.
 % The existing policy allows rejection while counter <= limit, then forces an update and resets.
-% The returned mask edits gain columns; it does not rebuild or whiten the observation batch.
+% The returned mask marks the rejected rows; the caller leaves them out of the gain.
 % ---------------------------------------------------------------------------------------------------
 %% INPUT
 % strBatch                 Unwhitened residuals with explicit model identity and row ranges.

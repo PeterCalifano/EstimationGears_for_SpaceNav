@@ -6,6 +6,7 @@ function tests = testFullCovObservationAssembly
 % Verify that a failed LiDAR prediction does not discard other sensors or shift
 % their measurement covariance away from the corresponding residual rows.
 % A received range without an intersection must preserve the prior when no other sensor is available.
+% Compare an update with rejected measurements against the update that never received them.
 % -------------------------------------------------------------------------------------------------------------
 %% INPUT
 % None.
@@ -16,6 +17,7 @@ function tests = testFullCovObservationAssembly
 %% CHANGELOG
 % 09-09-2026  Pietro Califano, Codex gpt-6    Cover failed-sensor assembly and empty updates.
 % 04-10-2026  Pietro Califano, Codex    Preserve the prior on missed or failed LiDAR predictions.
+% 23-12-2026  Pietro Califano, Claude (Opus 5.6)  Compare rejected measurements with the reduced batch.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % BuildFullCovObservationTestProblem, EKF_SlideWindow_FullCov_ObsUp.
@@ -88,6 +90,59 @@ for ui8ShapeMode = uint8([1, 2])
 end
 end
 
+function testRejectedMeasurementsMatchReducedBatch(testCase)
+% One row per case: reject [LiDAR, centroid, direction].
+bRejectedCases = logical([1, 0, 0; 0, 1, 0; 0, 0, 1; 1, 1, 0]);
+bModelOfRow = logical([1, 0, 0; 0, 1, 0; 0, 1, 0; 0, 0, 1; 0, 0, 1; 0, 0, 1]);
+
+for bCorrelated = [false, true]
+    for dUnderweight = [0, 0.4]
+        strScenario = CreateEditingScenario_(bCorrelated, dUnderweight);
+        dRangeLidarCentroid = strScenario.strMeasurements.dRangeLidarCentroid;
+
+        for bRejected = bRejectedCases'
+            % Move the measurements to reject far away from their predictions
+            strOutlier = strScenario;
+            strOutlier.strMeasurements.dRangeLidarCentroid = ...
+                dRangeLidarCentroid + [50; 900; 900] .* bRejected([1; 2; 2]);
+            if bRejected(3)
+                strOutlier.strMeasurements.dDirectionOfMotion_CurrentCamFromPrevCam_Cam = ...
+                    -strScenario.strMeasurements.dDirectionOfMotion_CurrentCamFromPrevCam_Cam;
+            end
+            cellActual = RunUpdate_(strOutlier);
+            assertEqual(testCase, cellActual{11}.bRejectionApplied, bRejected);
+            assertEqual(testCase, cellActual{11}.bUsedInUpdate, ~bRejected);
+
+            % Reduced batch: the rejected sensors are absent, and the bus packs the centroid first without LiDAR
+            strReduced = strScenario;
+            strReduced.strMeasurements.bMeasTypeFlags = ~bRejected([3; 2; 1]);
+            if bRejected(1)
+                strReduced.strMeasurements.dRangeLidarCentroid = [dRangeLidarCentroid(2:3); 0];
+            end
+            cellExpected = RunUpdate_(strReduced);
+            assertFalse(testCase, any(cellExpected{11}.bRejectionApplied));
+
+            % State, covariance and error state
+            for ui32Output = [1, 2, 9]
+                verifyEqual(testCase, cellActual{ui32Output}, cellExpected{ui32Output}, ...
+                    'AbsTol', 1e-12 * max(abs(cellExpected{ui32Output}), [], 'all'));
+            end
+
+            % Rejected rows have no gain; the accepted ones have the gain of the reduced batch
+            bAcceptedRow = ~(bModelOfRow * bRejected);
+            dExpectedGain = zeros(size(cellActual{8}));
+            dExpectedGain(:, bAcceptedRow) = cellExpected{8}(:, 1:nnz(bAcceptedRow));
+            verifyEqual(testCase, cellActual{8}, dExpectedGain, 'AbsTol', 1e-12 * max(abs(dExpectedGain), [], 'all'));
+
+            % Residual, Jacobian and innovation covariance still report all rows
+            strOutlier.strMutable.bEnableEditing = false;
+            cellUnedited = RunUpdate_(strOutlier);
+            verifyEqual(testCase, cellActual([6, 7, 10]), cellUnedited([6, 7, 10]));
+        end
+    end
+end
+end
+
 function testCentroidWithoutBiasIsObserved(testCase)
 strScenario = CreateScenario_();
 strScenario.strMeasurements.bMeasTypeFlags = logical([0;1;0]);
@@ -124,6 +179,26 @@ dRelativePosition = dCurrentRotation*strScenario.dxState(1:3) - ...
     dPreviousRotation*strScenario.dxState(18:20);
 dDirection = dCameraFromIN*dCurrentRotation'*dRelativePosition;
 strScenario.strMeasurements.dDirectionOfMotion_CurrentCamFromPrevCam_Cam = dDirection/norm(dDirection);
+end
+
+function strScenario = CreateEditingScenario_(bCorrelated, dUnderweight)
+% All three sensors with small residuals, editing enabled and optional noise cross-covariance.
+strScenario = CreateScenario_();
+strScenario.strMutable.bEnableEditing = true;
+strScenario.strMutable.dMahaDist2MeasThr = 25;
+strScenario.strMutable.ui32MaxMeasEditingOccurrence = uint32(3);
+strScenario.strMutable.dMeasUnderweightCoeff = dUnderweight;
+strScenario.strMeasurements.bMeasTypeFlags = true(3, 1);
+strScenario.strConstant.ui8RelDirDesign = uint8(bCorrelated);
+strScenario.strConstant.bUseMeasNoiseCrossCov = bCorrelated;
+strScenario.strModel.dIntegrProcessNoiseCovQ = 1e-3 * eye(17);
+strScenario.strModel.dFlowSTM(1:3, 4:6) = eye(3);
+
+dCameraFromIN = strScenario.strMutable.dDCM_CamFromSCB * strScenario.strModel.dDCM_SCBiFromIN(:, :, 1);
+strScenario.strMeasurements.dRangeLidarCentroid = [1.1; [12; -8] + ...
+    pinholeProjectHP(strScenario.strMutable.dKcam, dCameraFromIN, strScenario.dxState(1:3), zeros(3, 1))];
+dDirection = strScenario.strMeasurements.dDirectionOfMotion_CurrentCamFromPrevCam_Cam + [0.02; -0.03; 0.01];
+strScenario.strMeasurements.dDirectionOfMotion_CurrentCamFromPrevCam_Cam = dDirection / norm(dDirection);
 end
 
 function cellOutputs = RunUpdate_(strScenario)

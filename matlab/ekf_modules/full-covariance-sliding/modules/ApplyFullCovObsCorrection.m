@@ -15,7 +15,7 @@ function [dPosteriorCov, dxErrState, dKalmanGain] = ApplyFullCovObsCorrection(dP
 %% INPUT
 % dPriorCov, dActivePriorCov  Original prior and fixed zero-padded working prior.
 % dJacMatrixRedux            Working Jacobian from ComputeFullCovObsGain.
-% dObsVectorRedux            Working residual after measurement editing.
+% dObsVectorRedux            Working residual; the gain column of a rejected row is zero.
 % dKalmanGain               Gain after measurement rejection.
 % dEffectiveNoise           R + w*H*P*H' from the gain step, before editing.
 % dNoiseCrossCov            Active prior-error/noise cross-covariance N.
