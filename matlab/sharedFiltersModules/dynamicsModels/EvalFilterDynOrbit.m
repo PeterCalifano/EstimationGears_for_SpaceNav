@@ -47,6 +47,7 @@ function dDrvDt = EvalFilterDynOrbit(dStateTimetag, dxState, strDynParams, ...
 % 04-10-2026  Pietro Califano, Codex GPT-6  Preserve large constant SRP inputs at orbital calls.
 % 04-10-2026    Pietro Califano, Codex GPT-6   Handle absent bias indices and zero optical response.
 % 06-10-2026  Pietro Califano     Align runtime SRP response contracts.
+% 23-12-2026  Pietro Califano, Claude (Opus 5.6)  Read the target quaternion as scalar first.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % evalAttQuatChbvPolyWithCoeffs()
@@ -129,7 +130,8 @@ dTmpQuat = evalAttQuatChbvPolyWithCoeffs(strDynParams.strMainData.strAttData.ui3
                                         strDynParams.strMainData.strAttData.dTimeLowBound, ...
                                         strDynParams.strMainData.strAttData.dTimeUpBound, ui32AttMaxDegree);
 
-dDCMmainAtt_INfromTF(1:3, 1:3) = Quat2DCM(dTmpQuat, true);
+% The fitted ephemeris stores the quaternion as scalar first.
+dDCMmainAtt_INfromTF(1:3, 1:3) = Quat2DCM(dTmpQuat, false);
 
 
 % Evaluate position Ephemerides of 3rd bodies
