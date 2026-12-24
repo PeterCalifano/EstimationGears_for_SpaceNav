@@ -21,6 +21,7 @@ function tests = testFullCovObservationCodegen
 % 10-09-2026  Pietro Califano, Codex gpt-6    Cross-compile both constant window-frame modes.
 % 19-09-2026  Pietro Califano, Codex gpt-5.6  Verify generated recursive-update diagnostics parity.
 % 04-10-2026  Pietro Califano, Codex    Skip invalid LiDAR predictions in both shape and editing modes.
+% 24-12-2026  Pietro Califano, Claude (Opus 5.6)  Check the errors of the MEX for NaN and Inf.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % MATLAB Coder, BuildFullCovObservationTestProblem, EKF_SlideWindow_FullCov_ObsUp.
@@ -138,6 +139,56 @@ codegen('-config', objConfig,'EKF_SlideWindow_FullCov_ObsUp','-args', cellCodege
     '-d', fullfile(charBuildRoot,'build'), ...
     '-o', fullfile(charBuildRoot,'FullCovObsFixed_test_mex'));
 VerifyNativeOutputs_(testCase, BuildInputs_(strScenario), false);
+end
+
+function testMexRejectsNonFiniteValues(testCase)
+assumeTrue(testCase, ~isempty(which('codegen')),'MATLAB Coder is required.');
+charBuildRoot = tempname;
+mkdir(charBuildRoot);
+testCase.addTeardown(@() RemoveBuild_(charBuildRoot));
+addpath(charBuildRoot);
+objConfig = coder.config('mex');
+objConfig.EnableDynamicMemoryAllocation = false;
+objConfig.EnableVariableSizing = false;
+
+% Use the LiDAR range only: each case makes one of its inputs invalid.
+strScenario = BuildFullWindowScenario_(uint16(3));
+strScenario.strMutable.ui16WindowStateCounter = uint16(1);
+strScenario.strMutable.bEnableEditing = false;
+strScenario.strMeasurements.bMeasTypeFlags = logical([0;0;1]);
+cellCodegenArgs = BuildInputs_(strScenario);
+cellCodegenArgs{8} = coder.Constant(strScenario.strConstant);
+clear FullCovObsFixed_test_mex
+codegen('-config', objConfig,'EKF_SlideWindow_FullCov_ObsUp','-args', cellCodegenArgs, ...
+    '-d', fullfile(charBuildRoot,'build'), ...
+    '-o', fullfile(charBuildRoot,'FullCovObsFixed_test_mex'));
+
+strInvalidRange = strScenario;
+strInvalidRange.strMeasurements.dRangeLidarCentroid(1) = NaN;
+
+strInvalidNoise = strScenario;
+strInvalidNoise.strMutable.dRangeLidarSigma = NaN;
+
+strInvalidUnderweight = strScenario;
+strInvalidUnderweight.strMutable.dMeasUnderweightCoeff = Inf;
+
+% These correlations are finite, but the update of the covariance overflows.
+strOverflow = strScenario;
+strOverflow.dCovariance(1, 4) = 1e200;
+strOverflow.dCovariance(4, 1) = 1e200;
+
+cellCases = {strInvalidRange, 'NonFiniteResidual'; ...
+             strInvalidNoise, 'NonFiniteInnovationCovariance'; ...
+             strInvalidUnderweight, 'NonFiniteInnovationCovariance'; ...
+             strOverflow, 'NonFinitePosteriorCovariance'};
+
+% MATLAB and the compiled update must stop with the same error.
+for ui32Case = 1:size(cellCases, 1)
+    cellInputs = BuildInputs_(cellCases{ui32Case, 1});
+    charErrorId = ['EKF_SlideWindow_FullCov_ObsUp:', cellCases{ui32Case, 2}];
+    verifyError(testCase, @() EKF_SlideWindow_FullCov_ObsUp(cellInputs{:}), charErrorId);
+    verifyError(testCase, @() FullCovObsFixed_test_mex(cellInputs{:}), charErrorId);
+end
 end
 
 function VerifyNativeOutputs_(testCase, cellInputs, bExpectInvalidLidar)

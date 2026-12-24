@@ -32,6 +32,7 @@ function [dKalmanGain, dPyyResCov, dEffectiveNoise, dActivePriorCov, ...
 %% CHANGELOG
 % 09-09-2026  Pietro Califano, Codex gpt-6    Extract observation-model ownership.
 % 09-09-2026  Pietro Califano, Codex gpt-6    Include signed N and symmetric underweighting.
+% 24-12-2026  Pietro Califano, Claude (Opus 5.6)  Check for non-finite numbers in MEX builds too.
 % ---------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % InitObservationBatch.
@@ -89,9 +90,9 @@ for ui32Row = uint32(1):uint32(ui16MaxResidualsVecSize)
 end
 
 % Detect an invalid measurement or prediction before it can contaminate
-% the Kalman algebra and the posterior state.
-if coder.target('MATLAB')
-    if not(all(isfinite(dObsVectorRedux(1:ui32LastValidResEntryPtr)), 'all'))
+% the Kalman algebra and the posterior state. Unused entries are zero.
+if coder.target('MATLAB') || coder.target('MEX')
+    if not(all(isfinite(dObsVectorRedux), 'all'))
         error('EKF_SlideWindow_FullCov_ObsUp:NonFiniteResidual', ...
               'Active observation residual contains a non-finite value.');
     end
@@ -124,7 +125,7 @@ end
 
 % Preserve the public diagnostic for a nonfinite tuning coefficient, then enforce
 % the nonnegative inflation needed for a valid effective noise covariance.
-if coder.target('MATLAB') && ~isfinite(dMeasUnderweightCoeff)
+if (coder.target('MATLAB') || coder.target('MEX')) && ~isfinite(dMeasUnderweightCoeff)
     error('EKF_SlideWindow_FullCov_ObsUp:NonFiniteInnovationCovariance', ...
         'Measurement underweighting coefficient is non-finite.');
 end
@@ -153,8 +154,8 @@ for ui32Row = uint32(1):uint32(ui16MaxResidualsVecSize)
     end
 end
 
-if coder.target('MATLAB')
-    if not(all(isfinite(dPyyResCov(1:ui32LastValidResEntryPtr, 1:ui32LastValidResEntryPtr)), 'all'))
+if coder.target('MATLAB') || coder.target('MEX')
+    if not(all(isfinite(dPyyResCov), 'all'))
         error('EKF_SlideWindow_FullCov_ObsUp:NonFiniteInnovationCovariance', ...
               'Active innovation covariance contains a non-finite value.');
     end

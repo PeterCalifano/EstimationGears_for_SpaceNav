@@ -93,6 +93,7 @@ function [dxStatePost, ...
 % 19-09-2026    Pietro Califano, Codex gpt-5.6  Retain typed innovation and rejection diagnostics.
 % 04-10-2026    Pietro Califano, Codex    Skip failed LiDAR predictions without a bias reset.
 % 23-12-2026  Pietro Califano, Claude (Opus 5.6)  Compute the gain from the accepted rows after a rejection.
+% 24-12-2026  Pietro Califano, Claude (Opus 5.6)  Check for non-finite numbers in MEX builds too.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % BuildNavObservationBatch, ComputeFullCovObsGain, EvaluateNavMeasEditing,
@@ -266,7 +267,7 @@ if strBatch.ui32RowCount > 0
         strFilterMutabConfig.ui16WindowStateCounter, strFilterConstConfig);
 
     % Preserve the causal diagnostic before the legacy positivity assertion.
-    if coder.target('MATLAB')
+    if coder.target('MATLAB') || coder.target('MEX')
         if ~IsFiniteActiveBlock_(dxStateCovPost, uint32(ui16LastCovEntryPtr), ...
                 uint32(ui16LastCovEntryPtr))
             error('EKF_SlideWindow_FullCov_ObsUp:NonFinitePosteriorCovariance', ...
@@ -290,7 +291,7 @@ if strBatch.ui32RowCount > 0
     end
 
     % Stop before returning a corrupted posterior to the next time update.
-    if coder.target('MATLAB')
+    if coder.target('MATLAB') || coder.target('MEX')
         if ~IsFiniteActiveBlock_(dxStatePost, uint32(ui16LastStateEntryPtr), uint32(1))
             error('EKF_SlideWindow_FullCov_ObsUp:NonFinitePosteriorState', ...
                   'Active posterior state contains a non-finite value after the observation update.');
