@@ -52,8 +52,9 @@ end
 % -------------------------------------------------------------------------------------------------------------
 %% DESCRIPTION
 % Add an impulsive burn to the velocity of a filter state, and its execution errors to the
-% velocity covariance. The burn is applied only if its time is the time of the current state;
-% otherwise the state and covariance are returned unchanged and bManoeuvreApplied is false.
+% velocity covariance. The burn is applied at the time of the current state, if the two times differ
+% by at most 1 s. The position is not corrected for this difference. Otherwise the state and
+% covariance are returned unchanged and bManoeuvreApplied is false.
 % The covariance changes only if the spacecraft attitude is given and at least one of the two
 % error sigmas is positive.
 % -------------------------------------------------------------------------------------------------------------
@@ -82,6 +83,7 @@ end
 %% CHANGELOG
 % 04-12-2025    Pietro Califano     First implementation using ComputeManoeuvreInputNoise function
 % 24-12-2026    Pietro Califano, Claude (Opus 5.6)  Allow code generation, set all outputs and report a skipped burn.
+% 24-12-2026    Pietro Califano, Claude (Opus 5.6)  Accept a burn within 1 s of the state.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % ComputeManoeuvreInputNoise()
@@ -102,8 +104,11 @@ bManoeuvreApplied = false;
 bApplyCovarianceUpdate = any(abs(dDCM_WfromSC) > 0.0, 'all') && (dSigmaMagErr > 0.0 || dSigmaDirErrInRad > 0.0);
 bUseAveragePerturbDeltaV = false;
 
-% Apply manoeuvre if timestamp is near current state (up to machine precision)
-if abs(dManTimestamp - dStateTimetags(1)) < eps('single')
+% Largest accepted difference between the times of the burn and of the state
+dMaxTimeOffset_s = 1.0;
+
+% Apply manoeuvre if timestamp is near current state
+if abs(dManTimestamp - dStateTimetags(1)) <= dMaxTimeOffset_s
 
     ui16VelIdx = coder.const(ui16PosVelIdx(4:6));
 

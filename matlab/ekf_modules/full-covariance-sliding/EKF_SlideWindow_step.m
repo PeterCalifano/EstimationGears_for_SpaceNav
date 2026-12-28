@@ -67,7 +67,7 @@ end
 % 19-01-2026    Pietro Califano     [MAJOR] Upgrade to handle delay of measurements using backward
 %                                   integration of state and covariance (double staged time update)
 % 09-10-2026    Pietro Califano, Codex (GPT-6)     Preserve fractional burn uncertainty at the filter boundary.
-% 24-12-2026    Pietro Califano, Claude (Opus 5.6)  Stop if a burn is not at the time of the state.
+% 24-12-2026    Pietro Califano, Claude (Opus 5.6)  Stop if a burn is too far in time from the state.
 % -------------------------------------------------------------------------------------------------------------
 %% DEPENDENCIES
 % [-]
@@ -266,10 +266,10 @@ if coder.const( isfield(strDynParams, "bFiringManoeuvre") && ...
                                                       strFilterMutabConfig.dManSigmaDirErrInRad, ...
                                                       strFilterMutabConfig.dAttitudeManErrCov); %#ok<ASGLU>
 
-        % A burn at another time than the filter state would be lost
+        % A burn too far in time from the filter state would be lost
         if not(bManoeuvreApplied)
             error('EKF_SlideWindow_step:ManoeuvreTimeMismatch', ...
-                'The time of the manoeuvre is not the time of the filter state.');
+                'The manoeuvre is too far in time from the filter state.');
         end
     end
 

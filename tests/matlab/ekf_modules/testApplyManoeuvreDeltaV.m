@@ -40,8 +40,13 @@ function testBurnWithoutExecutionErrors(testCase)
 VerifyBurnWithoutErrors_(testCase, @ApplyManoeuvreDeltaV);
 end
 
+function testBurnCloseToState(testCase)
+% A burn up to 1 s before or after the state changes it like a burn at the time of the state.
+VerifyBurnCloseToState_(testCase, @ApplyManoeuvreDeltaV);
+end
+
 function testBurnAtAnotherTime(testCase)
-% A burn at another time than the state, also at the time of a window pose, is reported as not applied.
+% A burn more than 1 s from the state, also at the time of a window pose, is reported as not applied.
 VerifyNoBurn_(testCase, @ApplyManoeuvreDeltaV);
 end
 
@@ -78,6 +83,7 @@ codegen('-config', objConfig, 'ApplyManoeuvreDeltaV', ...
 
 VerifyBurnWithError_(testCase, @ApplyManoeuvreDeltaV_test_mex);
 VerifyBurnWithoutErrors_(testCase, @ApplyManoeuvreDeltaV_test_mex);
+VerifyBurnCloseToState_(testCase, @ApplyManoeuvreDeltaV_test_mex);
 VerifyNoBurn_(testCase, @ApplyManoeuvreDeltaV_test_mex);
 end
 
@@ -129,10 +135,22 @@ testCase.verifyEqual(cellOut{5}, strCase.dDeltaV_W);
 testCase.verifyTrue(cellOut{6});
 end
 
+function VerifyBurnCloseToState_(testCase, fcnApply)
+strCase = BurnCase_();
+cellExpected = RunBurn_(fcnApply, strCase, strCase.dTimetags(1), 0.02);
+
+for dTimeOffset_s = [-1, -0.01, 1]
+    cellOut = RunBurn_(fcnApply, strCase, strCase.dTimetags(1) + dTimeOffset_s, 0.02);
+
+    testCase.verifyTrue(cellOut{6});
+    testCase.verifyEqual(cellOut, cellExpected);
+end
+end
+
 function VerifyNoBurn_(testCase, fcnApply)
 strCase = BurnCase_();
 
-for dManTimestamp = [strCase.dTimetags(2), strCase.dTimetags(1) + 0.01]
+for dManTimestamp = [strCase.dTimetags(2), strCase.dTimetags(1) + [-1.01, 1.01]]
     cellOut = RunBurn_(fcnApply, strCase, dManTimestamp, 0.02);
 
     testCase.verifyEqual(cellOut{1}, strCase.dxState);
